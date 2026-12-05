@@ -1,0 +1,1055 @@
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local SoundService = game:GetService("SoundService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+-- Built-in Roblox Client Sound Effects (Guaranteed to load without asset permission errors)
+local function createSound(soundId, volume, playbackSpeed)
+	local s = Instance.new("Sound")
+	s.SoundId = soundId
+	s.Volume = volume or 0.5
+	s.PlaybackSpeed = playbackSpeed or 1
+	s.Parent = SoundService
+	return s
+end
+
+local sfxJump = createSound("rbxasset://sounds/action_jump.mp3", 0.45, 1.15)
+local sfxOof = createSound("rbxasset://sounds/uuhhh.wav", 0.65, 1.0)
+local sfxScore = createSound("rbxasset://sounds/electronicpingshort.wav", 0.4, 1.2)
+local sfxTimerAlarm = createSound("rbxasset://sounds/victory.wav", 0.65, 1.1)
+
+-- Fonts & Styling Constants
+local FONT_BOLD = Enum.Font.RobotoMono
+local FONT_REG = Enum.Font.Code
+local CORNER_SMALL = UDim.new(0, 3)
+local CORNER_MAIN = UDim.new(0, 4)
+
+-- Configurable State
+local currentBgTransparency = 0.55
+local currentStrokeTransparency = 0.45
+local color1 = Color3.fromRGB(95, 30, 30)
+local color2 = Color3.fromRGB(45, 55, 130)
+local useGradient = false
+local toggleKey = Enum.KeyCode.P
+local isBindingKey = false
+
+local MIN_SIZE = Vector2.new(390, 270)
+
+-- Expanded 14-Color Palette
+local PRESET_COLORS = {
+	Color3.fromRGB(95, 30, 30),   -- Crimson
+	Color3.fromRGB(165, 42, 42),  -- Ruby
+	Color3.fromRGB(185, 85, 25),  -- Burnt Orange
+	Color3.fromRGB(175, 135, 25), -- Gold
+	Color3.fromRGB(45, 125, 55),  -- Forest
+	Color3.fromRGB(25, 115, 120), -- Teal
+	Color3.fromRGB(30, 95, 165),  -- Cobalt
+	Color3.fromRGB(88, 101, 242), -- Blurple
+	Color3.fromRGB(115, 45, 165), -- Royal Purple
+	Color3.fromRGB(160, 45, 115), -- Magenta
+	Color3.fromRGB(120, 40, 65),  -- Wine
+	Color3.fromRGB(55, 65, 80),   -- Slate
+	Color3.fromRGB(32, 34, 37),   -- Charcoal
+	Color3.fromRGB(18, 18, 22),   -- Obsidian
+}
+
+local function addCorner(parent, radius)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = radius or CORNER_SMALL
+	c.Parent = parent
+	return c
+end
+
+local function addStroke(parent, color, thickness, transparency)
+	local s = Instance.new("UIStroke")
+	s.Color = color or Color3.fromRGB(255, 255, 255)
+	s.Thickness = thickness or 1
+	s.Transparency = transparency or 0.65
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	s.Parent = parent
+	return s
+end
+
+-- 1. Main Menu Frame
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "ServerLifetimeGui"
+screenGui.ResetOnSpawn = false
+screenGui.Parent = playerGui
+
+local menu = Instance.new("Frame")
+menu.Name = "ServerMenu"
+menu.Size = UDim2.new(0, 430, 0, 290)
+menu.Position = UDim2.new(0.5, -215, 0.15, 0)
+menu.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+menu.BackgroundTransparency = currentBgTransparency
+menu.BorderSizePixel = 0
+menu.Visible = false
+menu.Parent = screenGui
+
+addCorner(menu, CORNER_MAIN)
+local stroke = addStroke(menu, Color3.fromRGB(220, 140, 140), 1.5, currentStrokeTransparency)
+
+local bgGradient = Instance.new("UIGradient")
+bgGradient.Rotation = 35
+bgGradient.Parent = menu
+
+local uiScale = Instance.new("UIScale")
+uiScale.Scale = 0.9
+uiScale.Parent = menu
+
+local dragDetector = Instance.new("UIDragDetector")
+dragDetector.Parent = menu
+
+local function updateMenuAppearance()
+	if useGradient then
+		bgGradient.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, color1),
+			ColorSequenceKeypoint.new(1, color2),
+		})
+	else
+		bgGradient.Color = ColorSequence.new(color1)
+	end
+	stroke.Color = color1:Lerp(Color3.fromRGB(255, 255, 255), 0.35)
+end
+updateMenuAppearance()
+
+-- 2. Left Category Sidebar
+local sidebar = Instance.new("Frame")
+sidebar.Name = "Sidebar"
+sidebar.Size = UDim2.new(0, 96, 1, -16)
+sidebar.Position = UDim2.new(0, 8, 0, 8)
+sidebar.BackgroundColor3 = Color3.fromRGB(12, 12, 16)
+sidebar.BackgroundTransparency = 0.45
+sidebar.BorderSizePixel = 0
+sidebar.Parent = menu
+addCorner(sidebar, CORNER_SMALL)
+addStroke(sidebar, Color3.fromRGB(255, 255, 255), 1, 0.8)
+
+local sidebarPadding = Instance.new("UIPadding")
+sidebarPadding.PaddingTop = UDim.new(0, 6)
+sidebarPadding.PaddingLeft = UDim.new(0, 6)
+sidebarPadding.PaddingRight = UDim.new(0, 6)
+sidebarPadding.Parent = sidebar
+
+local sidebarLayout = Instance.new("UIListLayout")
+sidebarLayout.SortOrder = Enum.SortOrder.LayoutOrder
+sidebarLayout.Padding = UDim.new(0, 5)
+sidebarLayout.Parent = sidebar
+
+-- Content Container (Right Side)
+local contentArea = Instance.new("Frame")
+contentArea.Name = "ContentArea"
+contentArea.Size = UDim2.new(1, -120, 1, -16)
+contentArea.Position = UDim2.new(0, 112, 0, 8)
+contentArea.BackgroundTransparency = 1
+contentArea.Parent = menu
+
+local pages = {}
+local tabButtons = {}
+local activeTab = "Home"
+
+local function createPage(name)
+	local page = Instance.new("ScrollingFrame")
+	page.Name = name .. "Page"
+	page.Size = UDim2.new(1, 0, 1, -10)
+	page.BackgroundTransparency = 1
+	page.BorderSizePixel = 0
+	page.ScrollBarThickness = 3
+	page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	page.CanvasSize = UDim2.new(0, 0, 0, 0)
+	page.Visible = false
+	page.Parent = contentArea
+	pages[name] = page
+	return page
+end
+
+local homePage = createPage("Home")
+local timerPage = createPage("Timer")
+local noobPage = createPage("Noob Run")
+local customPage = createPage("Customize")
+local settingsPage = createPage("Settings")
+
+local function switchTab(tabName)
+	activeTab = tabName
+	for name, page in pairs(pages) do
+		page.Visible = (name == tabName)
+	end
+	for name, btn in pairs(tabButtons) do
+		if name == tabName then
+			btn.BackgroundTransparency = 0.25
+			btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+		else
+			btn.BackgroundTransparency = 0.75
+			btn.TextColor3 = Color3.fromRGB(185, 185, 195)
+		end
+	end
+end
+
+local function createTabButton(name, order)
+	local btn = Instance.new("TextButton")
+	btn.Name = name .. "Tab"
+	btn.LayoutOrder = order
+	btn.Size = UDim2.new(1, 0, 0, 26)
+	btn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	btn.BackgroundTransparency = 0.75
+	btn.BorderSizePixel = 0
+	btn.Text = name
+	btn.Font = FONT_BOLD
+	btn.TextSize = 12
+	btn.TextColor3 = Color3.fromRGB(185, 185, 195)
+	btn.Parent = sidebar
+	addCorner(btn, CORNER_SMALL)
+
+	btn.MouseButton1Click:Connect(function()
+		switchTab(name)
+	end)
+
+	tabButtons[name] = btn
+end
+
+createTabButton("Home", 1)
+createTabButton("Timer", 2)
+createTabButton("Noob Run", 3)
+createTabButton("Customize", 4)
+createTabButton("Settings", 5)
+switchTab("Home")
+
+-- ==========================================
+-- PAGE 1: HOME (PFP, Server Age, Players)
+-- ==========================================
+local pfpImage = Instance.new("ImageLabel")
+pfpImage.Name = "ProfilePic"
+pfpImage.Size = UDim2.new(0, 44, 0, 44)
+pfpImage.Position = UDim2.new(0, 2, 0, 4)
+pfpImage.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
+pfpImage.BackgroundTransparency = 0.3
+pfpImage.BorderSizePixel = 0
+pfpImage.Parent = homePage
+addCorner(pfpImage, UDim.new(1, 0))
+addStroke(pfpImage, Color3.fromRGB(255, 255, 255), 1.2, 0.5)
+
+task.spawn(function()
+	local content, isReady = Players:GetUserThumbnailAsync(
+		player.UserId,
+		Enum.ThumbnailType.HeadShot,
+		Enum.ThumbnailSize.Size100x100
+	)
+	if isReady then
+		pfpImage.Image = content
+	end
+end)
+
+local statusLabel = Instance.new("TextLabel")
+statusLabel.Name = "ServerAgeLabel"
+statusLabel.Size = UDim2.new(1, -56, 0, 22)
+statusLabel.Position = UDim2.new(0, 54, 0, 6)
+statusLabel.BackgroundTransparency = 1
+statusLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+statusLabel.Font = FONT_BOLD
+statusLabel.TextSize = 14
+statusLabel.TextXAlignment = Enum.TextXAlignment.Left
+statusLabel.TextWrapped = true
+statusLabel.Parent = homePage
+
+local playerCountLabel = Instance.new("TextLabel")
+playerCountLabel.Name = "PlayerCountLabel"
+playerCountLabel.Size = UDim2.new(1, -56, 0, 18)
+playerCountLabel.Position = UDim2.new(0, 54, 0, 28)
+playerCountLabel.BackgroundTransparency = 1
+playerCountLabel.TextColor3 = Color3.fromRGB(225, 225, 235)
+playerCountLabel.Font = FONT_REG
+playerCountLabel.TextSize = 13
+playerCountLabel.TextXAlignment = Enum.TextXAlignment.Left
+playerCountLabel.Parent = homePage
+
+-- ==========================================
+-- PAGE 2: TIMER (Stopwatch + Countdown + Alarm SFX)
+-- ==========================================
+local timerLayout = Instance.new("UIListLayout")
+timerLayout.SortOrder = Enum.SortOrder.LayoutOrder
+timerLayout.Padding = UDim.new(0, 6)
+timerLayout.Parent = timerPage
+
+local function makeActionBtn(parent, text, order, widthScale)
+	local b = Instance.new("TextButton")
+	b.LayoutOrder = order
+	b.Size = UDim2.new(widthScale or 0.31, 0, 0, 24)
+	b.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
+	b.BackgroundTransparency = 0.3
+	b.BorderSizePixel = 0
+	b.Text = text
+	b.Font = FONT_BOLD
+	b.TextSize = 11
+	b.TextColor3 = Color3.fromRGB(255, 255, 255)
+	b.Parent = parent
+	addCorner(b, CORNER_SMALL)
+	addStroke(b, Color3.fromRGB(255, 255, 255), 1, 0.78)
+	return b
+end
+
+local swTitle = Instance.new("TextLabel")
+swTitle.LayoutOrder = 1
+swTitle.Size = UDim2.new(1, 0, 0, 16)
+swTitle.BackgroundTransparency = 1
+swTitle.Text = "STOPWATCH"
+swTitle.Font = FONT_BOLD
+swTitle.TextSize = 11
+swTitle.TextColor3 = Color3.fromRGB(210, 210, 220)
+swTitle.TextXAlignment = Enum.TextXAlignment.Left
+swTitle.Parent = timerPage
+
+local swDisplay = Instance.new("TextLabel")
+swDisplay.LayoutOrder = 2
+swDisplay.Size = UDim2.new(1, -6, 0, 28)
+swDisplay.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
+swDisplay.BackgroundTransparency = 0.45
+swDisplay.Text = "00:00.0"
+swDisplay.Font = FONT_BOLD
+swDisplay.TextSize = 18
+swDisplay.TextColor3 = Color3.fromRGB(255, 255, 255)
+swDisplay.Parent = timerPage
+addCorner(swDisplay, CORNER_SMALL)
+
+local swRow = Instance.new("Frame")
+swRow.LayoutOrder = 3
+swRow.Size = UDim2.new(1, -6, 0, 24)
+swRow.BackgroundTransparency = 1
+swRow.Parent = timerPage
+local swRowList = Instance.new("UIListLayout")
+swRowList.FillDirection = Enum.FillDirection.Horizontal
+swRowList.Padding = UDim.new(0, 6)
+swRowList.Parent = swRow
+local swRunning = false
+local swElapsed = 0
+local swStartBtn = makeActionBtn(swRow, "Start", 1, 0.48)
+local swResetBtn = makeActionBtn(swRow, "Reset", 2, 0.48)
+swStartBtn.MouseButton1Click:Connect(function()
+swRunning = not swRunning
+swStartBtn.Text = swRunning and "Pause" or "Start"
+end)
+swResetBtn.MouseButton1Click:Connect(function()
+swRunning = false
+swElapsed = 0
+swStartBtn.Text = "Start"
+swDisplay.Text = "00:00.0"
+end)
+local cdTitle = Instance.new("TextLabel")
+cdTitle.LayoutOrder = 4
+cdTitle.Size = UDim2.new(1, 0, 0, 16)
+cdTitle.BackgroundTransparency = 1
+cdTitle.Text = "COUNTDOWN TIMER"
+cdTitle.Font = FONT_BOLD
+cdTitle.TextSize = 11
+cdTitle.TextColor3 = Color3.fromRGB(210, 210, 220)
+cdTitle.TextXAlignment = Enum.TextXAlignment.Left
+cdTitle.Parent = timerPage
+local cdDisplay = Instance.new("TextLabel")
+cdDisplay.LayoutOrder = 5
+cdDisplay.Size = UDim2.new(1, -6, 0, 28)
+cdDisplay.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
+cdDisplay.BackgroundTransparency = 0.45
+cdDisplay.Text = "01:00"
+cdDisplay.Font = FONT_BOLD
+cdDisplay.TextSize = 18
+cdDisplay.TextColor3 = Color3.fromRGB(255, 255, 255)
+cdDisplay.Parent = timerPage
+addCorner(cdDisplay, CORNER_SMALL)
+local cdAdjustRow = Instance.new("Frame")
+cdAdjustRow.LayoutOrder = 6
+cdAdjustRow.Size = UDim2.new(1, -6, 0, 24)
+cdAdjustRow.BackgroundTransparency = 1
+cdAdjustRow.Parent = timerPage
+local cdAdjList = Instance.new("UIListLayout")
+cdAdjList.FillDirection = Enum.FillDirection.Horizontal
+cdAdjList.Padding = UDim.new(0, 5)
+cdAdjList.Parent = cdAdjustRow
+local cdRemaining = 60
+local cdRunning = false
+local function refreshCdText()
+local m = math.floor(cdRemaining / 60)
+local s = math.floor(cdRemaining % 60)
+cdDisplay.Text = string.format("%02d:%02d", m, s)
+end
+local btnPlus1m = makeActionBtn(cdAdjustRow, "+1m", 1, 0.31)
+local btnPlus10s = makeActionBtn(cdAdjustRow, "+10s", 2, 0.31)
+local btnMinus10s = makeActionBtn(cdAdjustRow, "-10s", 3, 0.31)
+btnPlus1m.MouseButton1Click:Connect(function()
+if not cdRunning then
+cdRemaining += 60
+cdDisplay.TextColor3 = Color3.fromRGB(255, 255, 255)
+refreshCdText()
+end
+end)
+btnPlus10s.MouseButton1Click:Connect(function()
+if not cdRunning then
+cdRemaining += 10
+cdDisplay.TextColor3 = Color3.fromRGB(255, 255, 255)
+refreshCdText()
+end
+end)
+btnMinus10s.MouseButton1Click:Connect(function()
+if not cdRunning then
+cdRemaining = math.max(5, cdRemaining - 10)
+cdDisplay.TextColor3 = Color3.fromRGB(255, 255, 255)
+refreshCdText()
+end
+end)
+local cdCtrlRow = Instance.new("Frame")
+cdCtrlRow.LayoutOrder = 7
+cdCtrlRow.Size = UDim2.new(1, -6, 0, 24)
+cdCtrlRow.BackgroundTransparency = 1
+cdCtrlRow.Parent = timerPage
+local cdCtrlList = Instance.new("UIListLayout")
+cdCtrlList.FillDirection = Enum.FillDirection.Horizontal
+cdCtrlList.Padding = UDim.new(0, 6)
+cdCtrlList.Parent = cdCtrlRow
+local cdStartBtn = makeActionBtn(cdCtrlRow, "Start", 1, 0.48)
+local cdResetBtn = makeActionBtn(cdCtrlRow, "Reset (1m)", 2, 0.48)
+cdStartBtn.MouseButton1Click:Connect(function()
+if cdRemaining <= 0 then return end
+cdRunning = not cdRunning
+cdStartBtn.Text = cdRunning and "Pause" or "Start"
+end)
+cdResetBtn.MouseButton1Click:Connect(function()
+cdRunning = false
+cdRemaining = 60
+cdStartBtn.Text = "Start"
+cdDisplay.TextColor3 = Color3.fromRGB(255, 255, 255)
+refreshCdText()
+end)
+task.spawn(function()
+local lastTick = os.clock()
+while true do
+local now = os.clock()
+local dt = now - lastTick
+lastTick = now
+if swRunning then
+swElapsed += dt
+local mins = math.floor(swElapsed / 60)
+local secs = swElapsed % 60
+swDisplay.Text = string.format("%02d:%04.1f", mins, secs)
+end
+if cdRunning then
+cdRemaining = math.max(0, cdRemaining - dt)
+refreshCdText()
+if cdRemaining <= 0 then
+cdRunning = false
+cdStartBtn.Text = "Start"
+cdDisplay.Text = "TIME UP!"
+cdDisplay.TextColor3 = Color3.fromRGB(255, 110, 110)
+-- Play Timer Alarm Sound Effect
+sfxTimerAlarm:Play()
+task.spawn(function()
+for _ = 1, 3 do
+sfxScore:Play()
+task.wait(0.22)
+end
+end)
+end
+end
+task.wait(0.1)
+end
+end)
+-- ==========================================
+-- PAGE 3: ROBLOX NOOB RUNNER (WITH SFX)
+-- ==========================================
+local noobHeader = Instance.new("TextLabel")
+noobHeader.Size = UDim2.new(1, -6, 0, 18)
+noobHeader.Position = UDim2.new(0, 0, 0, 0)
+noobHeader.BackgroundTransparency = 1
+noobHeader.Text = "HI 00000  |  00000"
+noobHeader.Font = FONT_BOLD
+noobHeader.TextSize = 12
+noobHeader.TextColor3 = Color3.fromRGB(240, 240, 245)
+noobHeader.TextXAlignment = Enum.TextXAlignment.Right
+noobHeader.Parent = noobPage
+local noobControlsHint = Instance.new("TextLabel")
+noobControlsHint.Size = UDim2.new(0.6, 0, 0, 18)
+noobControlsHint.Position = UDim2.new(0, 2, 0, 0)
+noobControlsHint.BackgroundTransparency = 1
+noobControlsHint.Text = "SPACE/CLICK: Jump | S/DOWN: Duck"
+noobControlsHint.Font = FONT_REG
+noobControlsHint.TextSize = 10
+noobControlsHint.TextColor3 = Color3.fromRGB(195, 195, 205)
+noobControlsHint.TextXAlignment = Enum.TextXAlignment.Left
+noobControlsHint.Parent = noobPage
+local noobArena = Instance.new("TextButton")
+noobArena.Name = "NoobArena"
+noobArena.Size = UDim2.new(1, -6, 0, 205)
+noobArena.Position = UDim2.new(0, 0, 0, 22)
+noobArena.BackgroundColor3 = Color3.fromRGB(238, 238, 240)
+noobArena.BackgroundTransparency = 0.08
+noobArena.BorderSizePixel = 0
+noobArena.Text = ""
+noobArena.AutoButtonColor = false
+noobArena.ClipsDescendants = true
+noobArena.Parent = noobPage
+addCorner(noobArena, CORNER_SMALL)
+addStroke(noobArena, Color3.fromRGB(255, 255, 255), 1, 0.65)
+-- Ground line
+local groundLine = Instance.new("Frame")
+groundLine.Size = UDim2.new(1, 0, 0, 2)
+groundLine.Position = UDim2.new(0, 0, 1, -26)
+groundLine.BackgroundColor3 = Color3.fromRGB(83, 83, 83)
+groundLine.BorderSizePixel = 0
+groundLine.Parent = noobArena
+-- Classic Roblox Noob Character Container
+local noobChar = Instance.new("Frame")
+noobChar.Name = "RobloxNoob"
+noobChar.Size = UDim2.new(0, 18, 0, 34)
+noobChar.Position = UDim2.new(0, 28, 1, -60)
+noobChar.BackgroundTransparency = 1
+noobChar.Parent = noobArena
+-- Yellow Head
+local noobHead = Instance.new("Frame")
+noobHead.Size = UDim2.new(0, 12, 0, 10)
+noobHead.Position = UDim2.new(0.5, -6, 0, 0)
+noobHead.BackgroundColor3 = Color3.fromRGB(245, 205, 48) -- Bright Yellow
+noobHead.BorderSizePixel = 0
+noobHead.Parent = noobChar
+addCorner(noobHead, UDim.new(0, 2))
+-- Classic Noob Eyes & Smile
+local eyeL = Instance.new("Frame")
+eyeL.Size = UDim2.new(0, 2, 0, 2)
+eyeL.Position = UDim2.new(0, 5, 0, 3)
+eyeL.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+eyeL.BorderSizePixel = 0
+eyeL.Parent = noobHead
+local eyeR = Instance.new("Frame")
+eyeR.Size = UDim2.new(0, 2, 0, 2)
+eyeR.Position = UDim2.new(0, 9, 0, 3)
+eyeR.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+eyeR.BorderSizePixel = 0
+eyeR.Parent = noobHead
+local smile = Instance.new("Frame")
+smile.Size = UDim2.new(0, 5, 0, 1)
+smile.Position = UDim2.new(0, 6, 0, 7)
+smile.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+smile.BorderSizePixel = 0
+smile.Parent = noobHead
+-- Blue Torso
+local noobTorso = Instance.new("Frame")
+noobTorso.Size = UDim2.new(0, 14, 0, 13)
+noobTorso.Position = UDim2.new(0.5, -7, 0, 10)
+noobTorso.BackgroundColor3 = Color3.fromRGB(13, 105, 172) -- Bright Blue
+noobTorso.BorderSizePixel = 0
+noobTorso.Parent = noobChar
+-- Yellow Arm
+local noobArm = Instance.new("Frame")
+noobArm.Size = UDim2.new(0, 5, 0, 12)
+noobArm.Position = UDim2.new(0.5, -2, 0, 10)
+noobArm.BackgroundColor3 = Color3.fromRGB(245, 205, 48) -- Bright Yellow
+noobArm.BorderSizePixel = 0
+noobArm.Parent = noobChar
+addStroke(noobArm, Color3.fromRGB(180, 145, 20), 1, 0.5)
+-- Green Legs (Left & Right for running animation)
+local noobLegL = Instance.new("Frame")
+noobLegL.Size = UDim2.new(0, 6, 0, 11)
+noobLegL.Position = UDim2.new(0.5, -6, 0, 23)
+noobLegL.BackgroundColor3 = Color3.fromRGB(123, 182, 104) -- Br. yellowish green
+noobLegL.BorderSizePixel = 0
+noobLegL.Parent = noobChar
+local noobLegR = Instance.new("Frame")
+noobLegR.Size = UDim2.new(0, 6, 0, 11)
+noobLegR.Position = UDim2.new(0.5, 1, 0, 23)
+noobLegR.BackgroundColor3 = Color3.fromRGB(105, 160, 88)
+noobLegR.BorderSizePixel = 0
+noobLegR.Parent = noobChar
+local noobOverlay = Instance.new("TextLabel")
+noobOverlay.Size = UDim2.new(1, -20, 0, 44)
+noobOverlay.Position = UDim2.new(0, 10, 0.35, -22)
+noobOverlay.BackgroundTransparency = 1
+noobOverlay.Text = "PRESS SPACE OR CLICK TO START"
+noobOverlay.Font = FONT_BOLD
+noobOverlay.TextSize = 13
+noobOverlay.TextColor3 = Color3.fromRGB(60, 60, 65)
+noobOverlay.TextWrapped = true
+noobOverlay.Parent = noobArena
+-- Game Physics & State
+local gameState = "idle"
+local playerY = 0
+local playerVelY = 0
+local isDucking = false
+local runScore = 0
+local lastMilestone = 0
+local runHighScore = 0
+local runAnimTimer = 0
+local runFrameToggle = false
+local obstacles = {}
+local spawnCooldown = 1.0
+local GRAVITY = -1150
+local JUMP_VEL = 420
+local function clearObstacles()
+for _, obs in ipairs(obstacles) do
+if obs.Frame then obs.Frame:Destroy() end
+end
+table.clear(obstacles)
+end
+local function updateNoobVisuals()
+if isDucking and playerY <= 0 then
+-- Crouched Noob pose
+noobChar.Size = UDim2.new(0, 24, 0, 18)
+noobHead.Position = UDim2.new(1, -12, 0, 1)
+noobTorso.Size = UDim2.new(0, 14, 0, 10)
+noobTorso.Position = UDim2.new(0, 2, 0, 4)
+noobArm.Size = UDim2.new(0, 10, 0, 4)
+noobArm.Position = UDim2.new(0, 8, 0, 8)
+noobLegL.Size = UDim2.new(0, 10, 0, 5)
+noobLegL.Position = UDim2.new(0, 0, 0, 13)
+noobLegR.Size = UDim2.new(0, 10, 0, 5)
+noobLegR.Position = UDim2.new(0, 6, 0, 13)
+else
+-- Standing / Running Noob pose
+noobChar.Size = UDim2.new(0, 18, 0, 34)
+noobHead.Position = UDim2.new(0.5, -6, 0, 0)
+noobTorso.Size = UDim2.new(0, 14, 0, 13)
+noobTorso.Position = UDim2.new(0.5, -7, 0, 10)
+noobArm.Size = UDim2.new(0, 5, 0, 12)
+noobArm.Position = UDim2.new(0.5, -2, 0, 10)
+if playerY > 0 then
+-- Jumping leg pose
+noobLegL.Size = UDim2.new(0, 6, 0, 9)
+noobLegL.Position = UDim2.new(0.5, -7, 0, 23)
+noobLegR.Size = UDim2.new(0, 6, 0, 11)
+noobLegR.Position = UDim2.new(0.5, 1, 0, 23)
+else
+-- Alternating running legs
+noobLegL.Size = UDim2.new(0, 6, 0, runFrameToggle and 11 or 8)
+noobLegL.Position = UDim2.new(0.5, -6, 0, 23)
+noobLegR.Size = UDim2.new(0, 6, 0, runFrameToggle and 8 or 11)
+noobLegR.Position = UDim2.new(0.5, 1, 0, 23)
+end
+end
+noobChar.Position = UDim2.new(0, 28, 1, -26 - noobChar.Size.Y.Offset - playerY)
+end
+local function startNoobGame()
+clearObstacles()
+gameState = "playing"
+playerY = 0
+playerVelY = 0
+runScore = 0
+lastMilestone = 0
+spawnCooldown = 0.8
+noobOverlay.Visible = false
+updateNoobVisuals()
+end
+local function triggerNoobJump()
+if gameState == "idle" or gameState == "gameover" then
+startNoobGame()
+playerVelY = JUMP_VEL
+sfxJump:Play()
+return
+end
+if gameState == "playing" and playerY <= 0 then
+playerVelY = JUMP_VEL
+sfxJump:Play()
+end
+end
+noobArena.MouseButton1Down:Connect(function()
+triggerNoobJump()
+end)
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+if isBindingKey then return end
+if activeTab ~= "Noob Run" or not menu.Visible then return end
+if gameProcessed then return end
+if input.KeyCode == Enum.KeyCode.Space or input.KeyCode == Enum.KeyCode.Up or input.KeyCode == Enum.KeyCode.W then
+triggerNoobJump()
+elseif input.KeyCode == Enum.KeyCode.Down or input.KeyCode == Enum.KeyCode.S then
+isDucking = true
+if playerY > 0 then
+playerVelY = math.min(playerVelY, -450)
+end
+end
+end)
+UserInputService.InputEnded:Connect(function(input)
+if input.KeyCode == Enum.KeyCode.Down or input.KeyCode == Enum.KeyCode.S then
+isDucking = false
+end
+end)
+local function spawnObstacle()
+local arenaW = noobArena.AbsoluteSize.X
+if arenaW <= 0 then arenaW = 310 end
+local isBird = runScore > 150 and math.random(1, 3) == 1
+local obsFrame = Instance.new("Frame")
+obsFrame.BorderSizePixel = 0
+obsFrame.Parent = noobArena
+addCorner(obsFrame, UDim.new(0, 2))
+local w, h, yOffset
+if isBird then
+w = 24
+h = 14
+yOffset = math.random(1, 2) == 1 and 26 or 6
+obsFrame.BackgroundColor3 = Color3.fromRGB(145, 45, 45)
+else
+local cluster = math.random(1, 3)
+w = 10 + cluster * 6
+h = math.random(20, 32)
+yOffset = 0
+obsFrame.BackgroundColor3 = Color3.fromRGB(45, 115, 60)
+end
+obsFrame.Size = UDim2.new(0, w, 0, h)
+obsFrame.Position = UDim2.new(0, arenaW + 10, 1, -26 - h - yOffset)
+table.insert(obstacles, {
+Frame = obsFrame,
+X = arenaW + 10,
+W = w,
+H = h,
+YOffset = yOffset,
+})
+end
+local function checkAABB(ax, ay, aw, ah, bx, by, bw, bh)
+return ax < bx + bw and ax + aw > bx and ay < by + bh and ay + ah > by
+end
+RunService.Heartbeat:Connect(function(dt)
+if gameState ~= "playing" or not menu.Visible or activeTab ~= "Noob Run" then
+return
+end
+dt = math.min(dt, 0.05)
+-- Score, Speed & 100-Point Milestone Chime
+local speed = 220 + math.min(260, runScore * 0.25)
+runScore += dt * (speed * 0.06)
+local currentScoreInt = math.floor(runScore)
+if currentScoreInt >= lastMilestone + 100 then
+lastMilestone = math.floor(currentScoreInt / 100) * 100
+sfxScore:Play()
+end
+if currentScoreInt > runHighScore then
+runHighScore = currentScoreInt
+end
+noobHeader.Text = string.format("HI %05d  |  %05d", runHighScore, currentScoreInt)
+-- Running leg animation timer
+runAnimTimer += dt
+if runAnimTimer >= 0.11 then
+runAnimTimer = 0
+runFrameToggle = not runFrameToggle
+end
+-- Vertical Jump Physics
+if playerY > 0 or playerVelY > 0 then
+playerY += playerVelY * dt
+playerVelY += GRAVITY * dt
+if playerY <= 0 then
+playerY = 0
+playerVelY = 0
+end
+end
+updateNoobVisuals()
+-- Spawn Obstacles
+spawnCooldown -= dt
+if spawnCooldown <= 0 then
+spawnObstacle()
+spawnCooldown = math.max(0.65, (math.random(10, 18) / 10) - (runScore * 0.0005))
+end
+-- Move Obstacles & Check Collisions
+local dx = 28 + 3
+local dy = playerY + 2
+local dw = noobChar.Size.X.Offset - 6
+local dh = noobChar.Size.Y.Offset - 4
+for i = #obstacles, 1, -1 do
+local obs = obstacles[i]
+obs.X -= speed * dt
+obs.Frame.Position = UDim2.new(0, obs.X, 1, -26 - obs.H - obs.YOffset)
+if checkAABB(dx, dy, dw, dh, obs.X + 2, obs.YOffset + 2, obs.W - 4, obs.H - 4) then
+gameState = "gameover"
+sfxOof:Play()
+noobOverlay.Text = string.format("OOF! Score: %d\nClick or Press Space to Restart", currentScoreInt)
+noobOverlay.Visible = true
+return
+end
+if obs.X + obs.W < -20 then
+obs.Frame:Destroy()
+table.remove(obstacles, i)
+end
+end
+end)
+-- ==========================================
+-- PAGE 4: CUSTOMIZE (Opacity, 14 Colors, Blend)
+-- ==========================================
+local customLayout = Instance.new("UIListLayout")
+customLayout.SortOrder = Enum.SortOrder.LayoutOrder
+customLayout.Padding = UDim.new(0, 7)
+customLayout.Parent = customPage
+local opacityLabel = Instance.new("TextLabel")
+opacityLabel.LayoutOrder = 1
+opacityLabel.Size = UDim2.new(1, 0, 0, 16)
+opacityLabel.BackgroundTransparency = 1
+opacityLabel.Text = "OPACITY: 45%"
+opacityLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+opacityLabel.Font = FONT_BOLD
+opacityLabel.TextSize = 11
+opacityLabel.TextXAlignment = Enum.TextXAlignment.Left
+opacityLabel.Parent = customPage
+local sliderTrack = Instance.new("TextButton")
+sliderTrack.LayoutOrder = 2
+sliderTrack.Size = UDim2.new(1, -8, 0, 12)
+sliderTrack.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
+sliderTrack.BackgroundTransparency = 0.3
+sliderTrack.BorderSizePixel = 0
+sliderTrack.Text = ""
+sliderTrack.AutoButtonColor = false
+sliderTrack.Parent = customPage
+addCorner(sliderTrack, CORNER_SMALL)
+addStroke(sliderTrack, Color3.fromRGB(255, 255, 255), 1, 0.8)
+local sliderFill = Instance.new("Frame")
+sliderFill.Size = UDim2.new(0.45, 0, 1, 0)
+sliderFill.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+sliderFill.BackgroundTransparency = 0.2
+sliderFill.BorderSizePixel = 0
+sliderFill.Parent = sliderTrack
+addCorner(sliderFill, CORNER_SMALL)
+local draggingSlider = false
+local function updateOpacityFromMouse(mouseX)
+local relX = math.clamp((mouseX - sliderTrack.AbsolutePosition.X) / sliderTrack.AbsoluteSize.X, 0.1, 0.95)
+sliderFill.Size = UDim2.new(relX, 0, 1, 0)
+currentBgTransparency = 1 - relX
+menu.BackgroundTransparency = currentBgTransparency
+opacityLabel.Text = string.format("OPACITY: %d%%", math.floor(relX * 100))
+end
+sliderTrack.InputBegan:Connect(function(input)
+if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+draggingSlider = true
+dragDetector.Enabled = false
+updateOpacityFromMouse(input.Position.X)
+end
+end)
+local function createColorPalette(order, onSelect)
+local gridFrame = Instance.new("Frame")
+gridFrame.LayoutOrder = order
+gridFrame.Size = UDim2.new(1, -8, 0, 50)
+gridFrame.BackgroundTransparency = 1
+gridFrame.Parent = customPage
+local grid = Instance.new("UIGridLayout")
+grid.CellSize = UDim2.new(0, 22, 0, 22)
+grid.CellPadding = UDim2.new(0, 5, 0, 5)
+grid.Parent = gridFrame
+for _, col in ipairs(PRESET_COLORS) do
+local swatch = Instance.new("TextButton")
+swatch.BackgroundColor3 = col
+swatch.BorderSizePixel = 0
+swatch.Text = ""
+swatch.Parent = gridFrame
+addCorner(swatch, CORNER_SMALL)
+addStroke(swatch, Color3.fromRGB(255, 255, 255), 1, 0.7)
+swatch.MouseButton1Click:Connect(function()
+onSelect(col)
+updateMenuAppearance()
+end)
+end
+return gridFrame
+end
+local c1Label = Instance.new("TextLabel")
+c1Label.LayoutOrder = 3
+c1Label.Size = UDim2.new(1, 0, 0, 16)
+c1Label.BackgroundTransparency = 1
+c1Label.Text = "PRIMARY COLOR"
+c1Label.TextColor3 = Color3.fromRGB(255, 255, 255)
+c1Label.Font = FONT_BOLD
+c1Label.TextSize = 11
+c1Label.TextXAlignment = Enum.TextXAlignment.Left
+c1Label.Parent = customPage
+createColorPalette(4, function(col)
+color1 = col
+end)
+local blendToggle = Instance.new("TextButton")
+blendToggle.LayoutOrder = 5
+blendToggle.Size = UDim2.new(1, -8, 0, 25)
+blendToggle.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
+blendToggle.BackgroundTransparency = 0.3
+blendToggle.BorderSizePixel = 0
+blendToggle.Text = "Two-Color Blend: OFF"
+blendToggle.TextColor3 = Color3.fromRGB(255, 255, 255)
+blendToggle.Font = FONT_BOLD
+blendToggle.TextSize = 11
+blendToggle.Parent = customPage
+addCorner(blendToggle, CORNER_SMALL)
+addStroke(blendToggle, Color3.fromRGB(255, 255, 255), 1, 0.75)
+local c2Label = Instance.new("TextLabel")
+c2Label.LayoutOrder = 6
+c2Label.Size = UDim2.new(1, 0, 0, 16)
+c2Label.BackgroundTransparency = 1
+c2Label.Text = "SECOND BLEND COLOR"
+c2Label.TextColor3 = Color3.fromRGB(220, 220, 230)
+c2Label.Font = FONT_BOLD
+c2Label.TextSize = 11
+c2Label.TextXAlignment = Enum.TextXAlignment.Left
+c2Label.Visible = false
+c2Label.Parent = customPage
+local c2Grid = createColorPalette(7, function(col)
+color2 = col
+end)
+c2Grid.Visible = false
+blendToggle.MouseButton1Click:Connect(function()
+useGradient = not useGradient
+blendToggle.Text = useGradient and "Two-Color Blend: ON" or "Two-Color Blend: OFF"
+c2Label.Visible = useGradient
+c2Grid.Visible = useGradient
+updateMenuAppearance()
+end)
+-- ==========================================
+-- PAGE 5: SETTINGS (Keybind Changer)
+-- ==========================================
+local settingsLayout = Instance.new("UIListLayout")
+settingsLayout.SortOrder = Enum.SortOrder.LayoutOrder
+settingsLayout.Padding = UDim.new(0, 8)
+settingsLayout.Parent = settingsPage
+local keybindTitle = Instance.new("TextLabel")
+keybindTitle.LayoutOrder = 1
+keybindTitle.Size = UDim2.new(1, 0, 0, 18)
+keybindTitle.BackgroundTransparency = 1
+keybindTitle.Text = "MENU TOGGLE KEYBIND"
+keybindTitle.TextColor3 = Color3.fromRGB(255, 255, 255)
+keybindTitle.Font = FONT_BOLD
+keybindTitle.TextSize = 12
+keybindTitle.TextXAlignment = Enum.TextXAlignment.Left
+keybindTitle.Parent = settingsPage
+local keybindBtn = Instance.new("TextButton")
+keybindBtn.LayoutOrder = 2
+keybindBtn.Size = UDim2.new(1, -8, 0, 28)
+keybindBtn.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
+keybindBtn.BackgroundTransparency = 0.3
+keybindBtn.BorderSizePixel = 0
+keybindBtn.Text = "Current Key: [ " .. toggleKey.Name .. " ]"
+keybindBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+keybindBtn.Font = FONT_BOLD
+keybindBtn.TextSize = 12
+keybindBtn.Parent = settingsPage
+addCorner(keybindBtn, CORNER_SMALL)
+addStroke(keybindBtn, Color3.fromRGB(255, 255, 255), 1, 0.75)
+keybindBtn.MouseButton1Click:Connect(function()
+if isBindingKey then return end
+isBindingKey = true
+keybindBtn.Text = "Press any key..."
+end)
+-- ==========================================
+-- UNRESTRICTED RESIZE GRIP
+-- ==========================================
+local resizeHandle = Instance.new("TextButton")
+resizeHandle.Name = "ResizeHandle"
+resizeHandle.Size = UDim2.new(0, 20, 0, 20)
+resizeHandle.Position = UDim2.new(1, -20, 1, -20)
+resizeHandle.BackgroundTransparency = 1
+resizeHandle.Text = "◢"
+resizeHandle.TextColor3 = Color3.fromRGB(230, 230, 240)
+resizeHandle.TextTransparency = 0.35
+resizeHandle.Font = FONT_BOLD
+resizeHandle.TextSize = 12
+resizeHandle.AutoButtonColor = false
+resizeHandle.Parent = menu
+local resizing = false
+local resizeStartMouse
+local resizeStartSize
+resizeHandle.InputBegan:Connect(function(input)
+if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+resizing = true
+dragDetector.Enabled = false
+resizeStartMouse = input.Position
+resizeStartSize = menu.AbsoluteSize
+end
+end)
+UserInputService.InputChanged:Connect(function(input)
+if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+if resizing then
+local delta = input.Position - resizeStartMouse
+local newWidth = math.max(resizeStartSize.X + delta.X, MIN_SIZE.X)
+local newHeight = math.max(resizeStartSize.Y + delta.Y, MIN_SIZE.Y)
+menu.Size = UDim2.new(0, newWidth, 0, newHeight)
+elseif draggingSlider then
+updateOpacityFromMouse(input.Position.X)
+end
+end
+end)
+UserInputService.InputEnded:Connect(function(input)
+if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+if resizing then
+resizing = false
+dragDetector.Enabled = true
+end
+if draggingSlider then
+draggingSlider = false
+dragDetector.Enabled = true
+end
+end
+end)
+-- ==========================================
+-- PLAYER COUNT, ANIMATION & KEYBIND INPUT
+-- ==========================================
+local function updatePlayerCount()
+playerCountLabel.Text = string.format("Players: %d / %d", #Players:GetPlayers(), Players.MaxPlayers)
+end
+updatePlayerCount()
+Players.PlayerAdded:Connect(updatePlayerCount)
+Players.PlayerRemoving:Connect(function()
+task.defer(updatePlayerCount)
+end)
+local isOpen = false
+local hasOpenedBefore = false
+local showingGreeting = false
+local openTweenInfo = TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+local closeTweenInfo = TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+local function toggleMenu()
+isOpen = not isOpen
+if isOpen then
+if not hasOpenedBefore then
+hasOpenedBefore = true
+showingGreeting = true
+statusLabel.Text = "Hello, " .. player.Name .. "!"
+task.delay(2.5, function()
+showingGreeting = false
+end)
+end
+menu.Visible = true
+uiScale.Scale = 0.9
+menu.BackgroundTransparency = 1
+stroke.Transparency = 1
+TweenService:Create(uiScale, openTweenInfo, { Scale = 1 }):Play()
+TweenService:Create(menu, openTweenInfo, { BackgroundTransparency = currentBgTransparency }):Play()
+TweenService:Create(stroke, openTweenInfo, { Transparency = currentStrokeTransparency }):Play()
+else
+TweenService:Create(uiScale, closeTweenInfo, { Scale = 0.9 }):Play()
+local fadeOut = TweenService:Create(menu, closeTweenInfo, { BackgroundTransparency = 1 })
+TweenService:Create(stroke, closeTweenInfo, { Transparency = 1 }):Play()
+fadeOut:Play()
+fadeOut.Completed:Once(function()
+if not isOpen then
+menu.Visible = false
+end
+end)
+end
+end
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+if isBindingKey and input.UserInputType == Enum.UserInputType.Keyboard then
+if input.KeyCode ~= Enum.KeyCode.Unknown then
+toggleKey = input.KeyCode
+keybindBtn.Text = "Current Key: [ " .. toggleKey.Name .. " ]"
+task.defer(function()
+isBindingKey = false
+end)
+end
+return
+end
+if gameProcessed then return end
+if input.KeyCode == toggleKey then
+toggleMenu()
+end
+end)
+-- Server Lifetime Loop
+local function formatTime(seconds)
+local days = math.floor(seconds / 86400)
+local hours = math.floor((seconds % 86400) / 3600)
+local minutes = math.floor((seconds % 3600) / 60)
+local secs = math.floor(seconds % 60)
+if days > 0 then
+return string.format("Server Age: %dd %02dh %02dm %02ds", days, hours, minutes, secs)
+else
+return string.format("Server Age: %02d:%02d:%02d", hours, minutes, secs)
+end
+end
+while true do
+if not showingGreeting then
+statusLabel.Text = formatTime(workspace.DistributedGameTime)
+end
+task.wait(1)
+end
